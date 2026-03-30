@@ -1,6 +1,6 @@
 """
 OpenAI provider adapter.
-Handles direct OpenAI API communication.
+Handles direct OpenAI API communication with multi-key support.
 """
 
 import json
@@ -19,8 +19,7 @@ from src.schemas.openai import (
 
 class OpenAIProvider(BaseProvider):
     """
-    OpenAI API adapter.
-    Since we use OpenAI format internally, this is mostly a passthrough.
+    OpenAI API adapter with multi-key support.
     """
     
     PROVIDER_NAME = "openai"
@@ -28,17 +27,22 @@ class OpenAIProvider(BaseProvider):
     
     def __init__(
         self,
-        api_key: str,
+        api_keys: list[str],
         base_url: str = DEFAULT_BASE_URL,
         timeout: float = 60.0,
         extra_headers: Optional[dict[str, str]] = None,
         organization: Optional[str] = None,
     ):
-        super().__init__(api_key, base_url, timeout, extra_headers)
+        # Handle legacy single key
+        if isinstance(api_keys, str):
+            api_keys = [api_keys]
+        
+        super().__init__(api_keys, base_url, timeout, extra_headers)
         self.organization = organization
     
-    def _get_auth_headers(self) -> dict[str, str]:
-        headers = {"Authorization": f"Bearer {self.api_key}"}
+    def _get_auth_headers(self, key_index: Optional[int] = None) -> dict[str, str]:
+        api_key = self._get_api_key(key_index)
+        headers = {"Authorization": f"Bearer {api_key}"}
         if self.organization:
             headers["OpenAI-Organization"] = self.organization
         return headers
@@ -88,7 +92,6 @@ class OpenAIProvider(BaseProvider):
         original_request: ChatCompletionRequest,
     ) -> Optional[str]:
         """Pass through OpenAI SSE format."""
-        # OpenAI streams in format: data: {...}
         if chunk.startswith("data: "):
-            return chunk  # Already in correct format
+            return chunk
         return None

@@ -1,6 +1,6 @@
 """
 Provider factory for creating provider instances.
-Supports dynamic provider registration.
+Supports dynamic provider registration and multi-key configuration.
 """
 
 from typing import Any, Optional, Type
@@ -31,7 +31,7 @@ class ProviderFactory:
         "generic": GenericProvider,
     }
     
-    # Cache of instantiated providers
+    # Cache of instantiated providers (key: provider_type:base_url:key_count)
     _instances: dict[str, BaseProvider] = {}
     
     @classmethod
@@ -48,6 +48,7 @@ class ProviderFactory:
         cls,
         config: ProviderConfig,
         cache: bool = True,
+        timeout_override: Optional[float] = None,
     ) -> BaseProvider:
         """
         Create a provider instance from configuration.
@@ -55,19 +56,30 @@ class ProviderFactory:
         Args:
             config: Provider configuration
             cache: Whether to cache the instance
+            timeout_override: Override timeout from config
             
         Returns:
             Configured provider instance
             
         Raises:
-            ConfigurationError: If provider type is unknown
+            ConfigurationError: If provider type is unknown or no API keys
         """
         provider_type = config.provider.lower()
-        cache_key = f"{provider_type}:{config.base_url}"
+        api_keys = config.get_all_api_keys()
+        
+        if not api_keys:
+            raise ConfigurationError(
+                f"No API keys configured for provider: {provider_type}"
+            )
+        
+        # Cache key includes key count to detect config changes
+        cache_key = f"{provider_type}:{config.base_url}:{len(api_keys)}"
         
         # Return cached instance if available
         if cache and cache_key in cls._instances:
-            return cls._instances[cache_key]
+            instance = cls._instances[cache_key]
+            instance.reset_key_rotation()  # Reset for new request
+            return instance
         
         # Get provider class
         provider_class = cls._registry.get(provider_type)
@@ -78,11 +90,14 @@ class ProviderFactory:
                 f"Available: {list(cls._registry.keys())}"
             )
         
-        # Create instance
+        # Determine timeout
+        timeout = timeout_override or config.timeout_seconds or 60.0
+        
+        # Create instance with all API keys
         instance = provider_class(
-            api_key=config.api_key,
+            api_keys=api_keys,
             base_url=config.base_url,
-            timeout=config.timeout_seconds,
+            timeout=timeout,
             extra_headers=config.headers,
         )
         
@@ -103,3 +118,8 @@ class ProviderFactory:
     def get_available_providers(cls) -> list[str]:
         """Get list of registered provider types."""
         return list(cls._registry.keys())
+    
+    @classmethod
+    def clear_cache(cls) -> None:
+        """Clear provider cache without closing."""
+        cls._instances.clear()

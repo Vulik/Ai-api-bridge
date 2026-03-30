@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 import structlog
 
-from src.config.settings import get_settings
+from src.config.settings import get_settings, Settings
 from src.core.bridge import AIBridge
 from src.core.exceptions import (
     AllProvidersFailedError,
@@ -45,8 +45,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan management."""
     global bridge
     
+    settings = get_settings()
+    
     # Startup
-    logger.info("starting_ai_api_bridge", debug=settings.debug)
+    logger.info(
+        "starting_ai_api_bridge", 
+        debug=settings.debug,
+        global_max_retries=settings.global_retry.max_retries,
+        global_timeout=settings.global_retry.timeout_seconds,
+    )
     
     # Initialize Supabase logger
     supabase_logger = SupabaseLogger(
@@ -55,18 +62,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         enabled=settings.supabase_enabled,
     )
     
-    # Initialize bridge
+    # Initialize bridge with settings
     bridge = AIBridge(
-        fallback_chain=settings.fallback_chain,
-        providers=settings.providers,
+        settings=settings,
         supabase_logger=supabase_logger,
     )
     
-    logger.info(
-        "bridge_ready",
-        fallback_chain=len(settings.fallback_chain),
-        providers=list(settings.providers.keys()),
-    )
+    # Log provider key counts
+    for name, config in settings.providers.items():
+        key_count = len(config.get_all_api_keys())
+        logger.info(
+            "provider_configured",
+            provider=name,
+            api_keys_count=key_count,
+            has_multi_key=key_count > 1,
+        )
     
     yield
     
@@ -200,6 +210,16 @@ async def health_check() -> dict[str, Any]:
         "supabase_enabled": settings.supabase_enabled,
     }
 
+@app.get("/config")
+async def get_config() -> dict[str, Any]:
+    """
+    Get current configuration summary (for debugging).
+    API keys are masked for security.
+    """
+    if not bridge:
+        raise HTTPException(status_code=503, detail="Bridge not initialized")
+    
+    return bridge.get_config_summary()
 
 @app.get("/stats")
 async def get_stats() -> dict[str, Any]:
