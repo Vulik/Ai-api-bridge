@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+  ai-bridge:
+    build:
+      context: .
+      target: production
+    container_name: ai-api-bridge
+    ports:
+      - "8000:8000"
+    environment:
+      - BRIDGE_HOST=0.0.0.0
+      - BRIDGE_PORT=8000
+      - BRIDGE_DEBUG=false
+      - BRIDGE_CONFIG_PATH=config/config.yaml
+      # API Keys (use docker secrets in production)
+      - BRIDGE_OPENAI_API_KEY=${BRIDGE_OPENAI_API_KEY}
+      - BRIDGE_ANTHROPIC_API_KEY=${BRIDGE_ANTHROPIC_API_KEY}
+      - BRIDGE_GROQ_API_KEY=${BRIDGE_GROQ_API_KEY}
+      - BRIDGE_OPENROUTER_API_KEY=${BRIDGE_OPENROUTER_API_KEY}
+      - BRIDGE_GEMINI_API_KEY=${BRIDGE_GEMINI_API_KEY}
+      # Supabase
+      - BRIDGE_SUPABASE_URL=${BRIDGE_SUPABASE_URL}
+      - BRIDGE_SUPABASE_KEY=${BRIDGE_SUPABASE_KEY}
+      - BRIDGE_SUPABASE_ENABLED=true
+    volumes:
+      - ./config:/app/config:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional: Local Supabase for development
+  # supabase-db:
+  #   image: supabase/postgres:15.1.0.117
+  #   ports:
+  #     - "5432:5432"
+  #   environment:
+  #     POSTGRES_PASSWORD: postgres
+  #   volumes:
+  #     - supabase-data:/var/lib/postgresql/data
+
+volumes:
+  supabase-data:
